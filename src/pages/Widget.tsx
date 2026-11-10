@@ -1,0 +1,353 @@
+import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js';
+
+// @ts-ignore
+import * as sdk from "../matrixrtc/matrixrtc-sdk";
+
+import '@material/web/all.js';
+
+import {
+    WidgetApi,
+    WidgetApiToWidgetAction,
+    MatrixCapabilities,
+    IRoomEvent,
+} from "matrix-widget-api";
+
+import { installXdcFileToRoomState } from '../utils/mx_install_xdc';
+import { applyMaterialTheme } from '../utils/apply_theme';
+import { LazyEventEmitter } from '../matrixrtc/src/LazyEventEmitter';
+
+
+
+const getSHA256Hash = async (input: string) => {
+    const textAsBuffer = new TextEncoder().encode(input);
+    const hashBuffer = await window.crypto.subtle.digest("SHA-256", textAsBuffer);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    const hash = hashArray
+        .map((item) => item.toString(16).padStart(2, "0"))
+        .join("");
+    return hash;
+};
+
+
+function getAppUrl(mxcUrl: string, selfAddr: string): string {
+    var url = new URL(window.location.toString());
+    const urlParams = new URLSearchParams(window.location.search);
+
+    url.pathname = "/runner"
+    url.searchParams.append("selfName", urlParams.get("displayName")!);
+    url.searchParams.append("selfAddr", selfAddr);
+    url.searchParams.append("isAppSender", "true");
+    url.searchParams.append("isBroadcast", "true");
+
+    return url.toString();
+}
+
+const WidgetPage: Component = () => {
+
+    let mx: any = null;
+    let appDefinitionStateEventType = "chat.commet.webxdc-bridge.app"
+    let appSessionStartEvent = "chat.commet.webxdc-bridge.session_start"
+    let updateEventType = "chat.commet.webxdc-bridge.update";
+    let relationType = updateEventType;
+
+    const [availableApps, setAvailableApps] = createSignal<IRoomEvent[]>([]);
+    const [currentSessions, setCurrentSessions] = createSignal<IRoomEvent[]>([]);
+
+    const [isDragging, setIsDragging] = createSignal(false);
+
+    const [currentAppPackage, setCurrentAppPackage] = createSignal<string | null>();
+    const [currentSelfAddr, setCurrentSelfAddr] = createSignal<string | null>();
+    const [currentSessionId, setCurrentSessionId] = createSignal<string | null>();
+
+    let iframe!: HTMLIFrameElement;
+
+
+    const [text, setText] = createSignal("Drop .xdc file");
+
+    const handleMessage = async (event: MessageEvent) => {
+
+        if (event.data.type == "installXdcApp") {
+            installXdcFileToRoomState(api(), event.data.file, event.data.name, () => { })
+        }
+
+        if (event.data.type == "getAppPackage") {
+            console.log("Downloading app package for runner");
+            let result = await api().downloadFile(currentAppPackage()!);
+            console.log("Got result: ", result);
+
+            let bytes = await (result.file as unknown as Blob).arrayBuffer();
+
+            iframe.contentWindow?.postMessage({
+                "type": "downloadedAppPackage",
+                "data": bytes,
+            }, "*", [bytes])
+        }
+
+        if (event.data.type == "sendUpdate") {
+            console.log("Sending Update");
+            api().sendRoomEvent(updateEventType, {
+                "update": event.data.update,
+                "m.relates_to": {
+                    "event_id": currentSessionId(),
+                    "rel_type": relationType
+                }
+            })
+        }
+
+
+        if (event.data.type == "setFirstUpdateListener") {
+            let nextBatch: string | undefined = undefined;
+
+
+            while (true) {
+                console.log("Loading batch: ", nextBatch);
+                var related = await api().readEventRelations(currentSessionId()!, undefined, relationType, updateEventType, 100, nextBatch, undefined, "f")
+                console.log("Got related events: ", related);
+
+
+                for (var i = 0; i < related.chunk.length; i++) {
+                    var chunkEvent = related.chunk[i];
+                    console.log("Got historical update: ", chunkEvent);
+
+                    sendUpdateToRunner(chunkEvent);
+                }
+
+                if (related.next_batch == null) {
+                    break;
+                }
+
+                nextBatch = related.next_batch;
+            }
+
+
+        }
+
+        //  console.log("Received message:", event.data);
+    };
+
+    const sendUpdateToRunner = (event: IRoomEvent) => {
+        let relation = event.content["m.relates_to"] as any;
+
+        if (relation["event_id"] != currentSessionId() || event.type != updateEventType) {
+            return;
+        }
+
+        let update = event.content["update"];
+
+        iframe.contentWindow?.postMessage({
+            "type": "receivedUpdate",
+            "update": update,
+        });
+    }
+
+    const api = (): WidgetApi => {
+        return mx.widget.api;
+    }
+
+    const lazyActions = (): LazyEventEmitter => {
+        return mx.widget.lazyActions;
+    }
+
+    onMount(() => {
+        window.addEventListener("message", handleMessage);
+    });
+
+    onCleanup(() => {
+        window.removeEventListener("message", handleMessage);
+    });
+
+    onMount(async () => {
+        console.log("Creating sdk");
+        mx = await sdk.createMatrixRTCSdk("chat.commet.webxdc-bridge")
+
+        console.log("Created Sdk")
+
+        let requiredCapabilities = [
+            `org.matrix.msc2762.receive.state_event:${appDefinitionStateEventType}`,
+            `org.matrix.msc2762.send.state_event:${appDefinitionStateEventType}`,
+            `org.matrix.msc2762.send.event:${updateEventType}`,
+            `org.matrix.msc2762.receive.event:${updateEventType}`,
+            'org.matrix.msc4039.upload_file',
+        ]
+
+        api().transport.timeoutSeconds = 30;
+
+        api().requestCapabilityToReceiveState(appDefinitionStateEventType);
+        api().requestCapabilityToSendState(appDefinitionStateEventType);
+
+        api().requestCapabilityToSendEvent(appSessionStartEvent);
+        api().requestCapabilityToReceiveEvent(appSessionStartEvent);
+
+        api().requestCapabilityToSendEvent(updateEventType)
+        api().requestCapabilityToReceiveEvent(updateEventType);
+
+        api().requestCapability(MatrixCapabilities.MSC4039UploadFile);
+        console.log("Requesting additional capabilities");
+
+        api().updateRequestedCapabilities();
+
+        console.log("Finished creating sdk");
+
+        api().on("action:theme_change", (event) => {
+            console.log(event.detail);
+            let colorScheme = event.detail.data["chat.commet.color_scheme"];
+            console.log("Color scheme: ", colorScheme);
+
+            if (colorScheme != undefined) {
+                console.log("Applying!")
+                applyMaterialTheme(colorScheme)
+            }
+        });
+
+        api().on(`action:${WidgetApiToWidgetAction.UpdateState}`, (event) => {
+
+            console.log("Received event!!!");
+            console.log(event);
+
+            let events = event.detail.data.state as IRoomEvent[];
+
+            let apps = events.filter((i) => i.type == appDefinitionStateEventType);
+            setAvailableApps(apps);
+        })
+
+        api().readStateEvents(appDefinitionStateEventType).then((result) => {
+            setAvailableApps(result);
+        });
+
+        api().readRoomEvents(appSessionStartEvent).then((result) => {
+            console.log("Got current sessions:");
+
+            setCurrentSessions(result.filter((i) => Object.keys(i.content).length > 0));
+        })
+
+    });
+
+
+    const dropHandler = async (event: DragEvent) => {
+        event.preventDefault();
+        console.log("Dropped!", event.dataTransfer?.files[0]);
+
+        let file = event.dataTransfer?.files[0];
+        setIsDragging(false);
+
+        let data = await file!.arrayBuffer();
+        let name = file!.name;
+
+        installXdcFileToRoomState(api(), data, name, setText);
+    };
+
+    const handleDragOver = (event: DragEvent) => {
+        event.preventDefault();
+        setIsDragging(true);
+    };
+
+    const handleDragLeave = (event: DragEvent) => {
+        setIsDragging(false);
+    };
+
+    const startNewSession = async (application: IRoomEvent) => {
+        let packageUrl = application.content["url"];
+
+        let response = await api().sendRoomEvent(appSessionStartEvent, {
+            "url": packageUrl,
+            "name": application.content["name"]
+        });
+
+        var url = new URL(window.location.toString());
+        const urlParams = new URLSearchParams(window.location.search);
+        let sessionId = response.event_id!;
+
+        let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
+
+        setCurrentAppPackage(packageUrl as string);
+        setCurrentSessionId(sessionId);
+        setCurrentSelfAddr(selfAddr);
+    }
+
+    const joinExistingSession = async (sessionStartEvent: IRoomEvent) => {
+        let app = availableApps().find((i) => i.content["url"] == sessionStartEvent.content["url"]);
+
+        var url = new URL(window.location.toString());
+        const urlParams = new URLSearchParams(window.location.search);
+        let sessionId = sessionStartEvent.event_id;
+
+        let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
+
+        setCurrentAppPackage(app!.content["url"] as string);
+        setCurrentSessionId(sessionId);
+        setCurrentSelfAddr(selfAddr);
+    }
+
+    return (
+        <>
+            <div class="bg-surface-container-lowest w-screen h-screen items-center justify-center ">
+
+                <Show when={currentAppPackage() == null}>
+
+                    <div class={"border-outline bg-surface-container border-2 text-on-secondary-container justify-center rounded-3xl items-center flex w-dvw overflow-clip"}>
+                        New Session:
+                        <For each={availableApps()}>
+                            {(item) => <div class='p-3'>
+
+                                <md-text-button onclick={() => {
+                                    startNewSession(item);
+                                }}>
+                                    {item.content["name"]}
+                                </md-text-button>
+                            </div>
+                            }
+                        </For>
+                    </div>
+
+                    <div class={"border-outline bg-surface-container border-2 text-on-secondary-container grid grid-cols-3 justify-center rounded-3xl items-center w-dvw overflow-clip"}>
+
+                        <For each={currentSessions()}>
+                            {(item) => {
+                                let app = availableApps().find((i) => i.content["url"] == item.content["url"]);
+                                return <div class='p-3'>
+
+                                    <md-filled-tonal-button onclick={() => {
+                                        joinExistingSession(item);
+                                    }}>
+
+                                        <div class='p-2'>
+
+                                            <div>
+                                                {app!.content["name"] as string} - {app!.sender}
+                                            </div>
+                                            <div class='text-xs'>
+                                                {item.event_id}
+                                            </div>
+                                        </div>
+                                    </md-filled-tonal-button>
+
+                                </div>
+                            }
+                            }
+                        </For>
+                    </div>
+
+
+                    <div onDrop={dropHandler} onDragOver={handleDragOver} onDragLeave={handleDragLeave} class={`border-dashed ${isDragging() ? "border-primary bg-primary-container" : "border-outline bg-surface-container"} border-2 text-on-secondary-container justify-center rounded-3xl flex items-center h-[50dvh] w-dvw`}>
+
+                        <div>
+                            {text()}
+                        </div>
+
+                    </div>
+                </Show>
+
+                <Show when={currentAppPackage() != null && currentSelfAddr() != null}>
+                    <div class='w-screen h-screen rounded-3xl'>
+                        <iframe ref={iframe} class='w-full h-full' src={getAppUrl(currentAppPackage()!, currentSelfAddr()!)} />
+                    </div>
+                    <div class='text-on-surface text-sm absolute left-0 top-0'>
+                        User Addr: {currentSelfAddr()} <br />Session: {currentSessionId()}<br /> App: {currentAppPackage()}
+                    </div>
+                </Show>
+            </div>
+        </>
+    );
+};
+
+export default WidgetPage;
