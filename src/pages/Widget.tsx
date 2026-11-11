@@ -64,6 +64,9 @@ const WidgetPage: Component = () => {
 
     const [text, setText] = createSignal("Drop .xdc file");
 
+    const [updateQueue, setUpdateQueue] = createSignal<IRoomEvent[]>([]);
+    const [readyToReceiveUpdates, setReadyToReceiveUpdates] = createSignal(false);
+
     const handleMessage = async (event: MessageEvent) => {
 
         if (event.data.type == "installXdcApp") {
@@ -96,30 +99,8 @@ const WidgetPage: Component = () => {
 
 
         if (event.data.type == "setFirstUpdateListener") {
-            let nextBatch: string | undefined = undefined;
-
-
-            while (true) {
-                console.log("Loading batch: ", nextBatch);
-                var related = await api().readEventRelations(currentSessionId()!, undefined, relationType, updateEventType, 100, nextBatch, undefined, "f")
-                console.log("Got related events: ", related);
-
-
-                for (var i = 0; i < related.chunk.length; i++) {
-                    var chunkEvent = related.chunk[i];
-                    console.log("Got historical update: ", chunkEvent);
-
-                    sendUpdateToRunner(chunkEvent);
-                }
-
-                if (related.next_batch == null) {
-                    break;
-                }
-
-                nextBatch = related.next_batch;
-            }
-
-
+            setReadyToReceiveUpdates(true);
+            drainUpdateQueue();
         }
 
         //  console.log("Received message:", event.data);
@@ -140,12 +121,57 @@ const WidgetPage: Component = () => {
         });
     }
 
-    const api = (): WidgetApi => {
-        return mx.widget.api;
+    const queueUpdate = (event: IRoomEvent) => {
+        let updates = updateQueue();
+        updates.push(event);
+
+        console.log("Current update queue: ", updates);
+
+        setUpdateQueue(updates);
+
+        if(readyToReceiveUpdates()) {
+            drainUpdateQueue();
+        }
     }
 
-    const lazyActions = (): LazyEventEmitter => {
-        return mx.widget.lazyActions;
+    const drainUpdateQueue = () => {
+        let updates = updateQueue();
+
+        if (readyToReceiveUpdates()) {
+            while (updates.length > 0) {
+                let event = updates.shift();
+                if (event != undefined) {
+                    sendUpdateToRunner(event);
+                }
+            }
+        }
+
+        setUpdateQueue(updates);
+    }
+
+    const loadUpdates = async () => {
+        let nextBatch: string | undefined = undefined;
+
+        while (true) {
+            console.log("Loading batch: ", nextBatch);
+            var related = await api().readEventRelations(currentSessionId()!, undefined, relationType, updateEventType, 100, nextBatch, undefined, "f")
+            console.log("Got related events: ", related);
+
+            for (var i = 0; i < related.chunk.length; i++) {
+                var chunkEvent = related.chunk[i];
+                queueUpdate(chunkEvent);
+            }
+
+            if (related.next_batch == null) {
+                break;
+            }
+
+            nextBatch = related.next_batch;
+        }
+    }
+
+    const api = (): WidgetApi => {
+        return mx.widget.api;
     }
 
     onMount(() => {
@@ -201,7 +227,7 @@ const WidgetPage: Component = () => {
 
         api().on(`action:${WidgetApiToWidgetAction.UpdateState}`, (event) => {
 
-            console.log("Received event!!!");
+            console.log("Received state event!!!");
             console.log(event);
 
             let events = event.detail.data.state as IRoomEvent[];
@@ -209,6 +235,21 @@ const WidgetPage: Component = () => {
             let apps = events.filter((i) => i.type == appDefinitionStateEventType);
             setAvailableApps(apps);
         })
+
+        api().on(`action:${WidgetApiToWidgetAction.SendEvent}`, (event) => {
+            console.log("received event from widget host!!!");
+            console.log(event);
+
+            if(event.detail.data.type == updateEventType) {
+                var content = event.detail.data.content as any;
+                var relation = content["m.relates_to"];
+
+                if(relation["event_id"] == currentSessionId()) {
+                    console.log("Received new event! adding to queue");
+                    queueUpdate(event.detail.data);
+                }
+            }
+        });
 
         api().readStateEvents(appDefinitionStateEventType).then((result) => {
             setAvailableApps(result);
@@ -221,7 +262,6 @@ const WidgetPage: Component = () => {
         })
 
     });
-
 
     const dropHandler = async (event: DragEvent) => {
         event.preventDefault();
@@ -253,7 +293,6 @@ const WidgetPage: Component = () => {
             "name": application.content["name"]
         });
 
-        var url = new URL(window.location.toString());
         const urlParams = new URLSearchParams(window.location.search);
         let sessionId = response.event_id!;
 
@@ -263,19 +302,32 @@ const WidgetPage: Component = () => {
         setCurrentSessionId(sessionId);
         setCurrentSelfAddr(selfAddr);
     }
-
+    
     const joinExistingSession = async (sessionStartEvent: IRoomEvent) => {
-        let app = availableApps().find((i) => i.content["url"] == sessionStartEvent.content["url"]);
-
-        var url = new URL(window.location.toString());
-        const urlParams = new URLSearchParams(window.location.search);
+        
         let sessionId = sessionStartEvent.event_id;
-
-        let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
-
-        setCurrentAppPackage(app!.content["url"] as string);
+        
         setCurrentSessionId(sessionId);
-        setCurrentSelfAddr(selfAddr);
+        
+        // load state updates in background while the app itself loads
+        setUpdateQueue([]);
+        loadUpdates();
+
+        try {
+
+            
+            let app = availableApps().find((i) => i.content["url"] == sessionStartEvent.content["url"]);
+            
+            const urlParams = new URLSearchParams(window.location.search);
+            
+            let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
+            
+            setCurrentAppPackage(app!.content["url"] as string);
+            setCurrentSelfAddr(selfAddr);
+        } catch {
+            setCurrentSessionId(null);
+
+        }
     }
 
     return (
