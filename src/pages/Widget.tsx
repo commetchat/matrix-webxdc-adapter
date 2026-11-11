@@ -5,6 +5,8 @@ import * as sdk from "../matrixrtc/matrixrtc-sdk";
 
 import '@material/web/all.js';
 
+import { base64ToUint8, uint8ToBase64 } from '../utils/b64';
+
 import {
     WidgetApi,
     WidgetApiToWidgetAction,
@@ -97,14 +99,49 @@ const WidgetPage: Component = () => {
             })
         }
 
+        if(event.data.type == "joinRealtimeChannel") {
+            let rtc = mx as sdk.MatrixRTCSdk
+            rtc.join();
+
+            rtc.data$.subscribe(onReceivedData);
+        }
+
+        if(event.data.type == "realtimeChannelLeave") {
+            let rtc = mx as sdk.MatrixRTCSdk
+            rtc.leave();
+        }
+
+        if(event.data.type == "realtimeChannelSend") {
+            console.log("Sending realtime data: ", event.data.data);
+
+            let str = uint8ToBase64(event.data.data);
+            console.log(str);
+
+            let rtc = mx as sdk.MatrixRTCSdk;
+            rtc.sendData!(str);
+        }
 
         if (event.data.type == "setFirstUpdateListener") {
             setReadyToReceiveUpdates(true);
             drainUpdateQueue();
         }
 
+    
+
         //  console.log("Received message:", event.data);
     };
+
+    const onReceivedData = (data: any) => {
+        console.log("Received data!", data);
+        let from = data.rtcBackendIdentity;
+        var bytes = base64ToUint8(JSON.parse(data.data));
+        console.log("Received bytes: ", bytes);
+
+        iframe.contentWindow?.postMessage({
+            "type": "receivedRealtimeData",
+            "data": bytes,
+        });
+    }
 
     const sendUpdateToRunner = (event: IRoomEvent) => {
         let relation = event.content["m.relates_to"] as any;

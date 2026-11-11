@@ -4,8 +4,6 @@ declare const self: ServiceWorkerGlobalScope & {
   readonly __WB_MANIFEST: Array<{ url: string; revision: string | null }>;
 };
 
-const manifest = self.__WB_MANIFEST;
-
 const dbName = "__webapp-assets-db";
 const db = localforage.createInstance({ name: dbName });
 

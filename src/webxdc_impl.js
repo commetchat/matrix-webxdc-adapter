@@ -93,8 +93,15 @@ class Webxdc {
 }
 
 class WebxdcRealtimeChannel {
-    setListener(callback) {
 
+    constructor() {
+        window.addEventListener("message", this.handleMessage.bind(this));
+    }
+
+    callback = null;
+
+    setListener(callback) {
+        this.callback = callback;
     }
 
     send(data) {
@@ -114,6 +121,20 @@ class WebxdcRealtimeChannel {
             "type": "realtimeChannelLeave",
         })
     }
+
+    handleMessage(event) {
+        console.log("Webxdc runner received event: ", event);
+
+        if(event.data.type == "receivedRealtimeData") {
+            var bytes = event.data.data;
+
+            if(this.callback != null) {
+                console.log("Sending to callback: ", this.callback);
+                this.callback(bytes);
+            }
+        }
+    }
+
 }
 
 
