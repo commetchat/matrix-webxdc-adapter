@@ -47,9 +47,9 @@ function getAppUrl(mxcUrl: string, selfAddr: string): string {
 const WidgetPage: Component = () => {
 
     let mx: any = null;
-    let appDefinitionStateEventType = "chat.commet.webxdc-bridge.app"
-    let appSessionStartEvent = "chat.commet.webxdc-bridge.session_start"
-    let updateEventType = "chat.commet.webxdc-bridge.update";
+    let appDefinitionStateEventType = "chat.commet.webxdc-adapter.app"
+    let appSessionStartEvent = "chat.commet.webxdc-adapter.session_start"
+    let updateEventType = "chat.commet.webxdc-adapter.update";
     let relationType = updateEventType;
 
     const [availableApps, setAvailableApps] = createSignal<IRoomEvent[]>([]);
@@ -57,9 +57,11 @@ const WidgetPage: Component = () => {
 
     const [isDragging, setIsDragging] = createSignal(false);
 
-    const [currentAppPackage, setCurrentAppPackage] = createSignal<string | null>();
+    const [currentAppPackage, setCurrentAppPackage] = createSignal<string | null>(null);
     const [currentSelfAddr, setCurrentSelfAddr] = createSignal<string | null>();
     const [currentSessionId, setCurrentSessionId] = createSignal<string | null>();
+    const [currentApplicationKey, setCurrentApplicationKey] = createSignal<string | null>();
+    const [appLoading, setAppLoading] = createSignal(false);
 
     let iframe!: HTMLIFrameElement;
 
@@ -99,19 +101,20 @@ const WidgetPage: Component = () => {
             })
         }
 
-        if(event.data.type == "joinRealtimeChannel") {
+        if (event.data.type == "joinRealtimeChannel") {
+            setAppLoading(false);
             let rtc = mx as sdk.MatrixRTCSdk
             rtc.join();
 
             rtc.data$.subscribe(onReceivedData);
         }
 
-        if(event.data.type == "realtimeChannelLeave") {
+        if (event.data.type == "realtimeChannelLeave") {
             let rtc = mx as sdk.MatrixRTCSdk
             rtc.leave();
         }
 
-        if(event.data.type == "realtimeChannelSend") {
+        if (event.data.type == "realtimeChannelSend") {
             console.log("Sending realtime data: ", event.data.data);
 
             let str = uint8ToBase64(event.data.data);
@@ -122,11 +125,13 @@ const WidgetPage: Component = () => {
         }
 
         if (event.data.type == "setFirstUpdateListener") {
+            console.log("Received setFirstUpdateListener")
             setReadyToReceiveUpdates(true);
+            setAppLoading(false);
             drainUpdateQueue();
         }
 
-    
+
 
         //  console.log("Received message:", event.data);
     };
@@ -166,7 +171,7 @@ const WidgetPage: Component = () => {
 
         setUpdateQueue(updates);
 
-        if(readyToReceiveUpdates()) {
+        if (readyToReceiveUpdates()) {
             drainUpdateQueue();
         }
     }
@@ -219,9 +224,67 @@ const WidgetPage: Component = () => {
         window.removeEventListener("message", handleMessage);
     });
 
+    var originalSendFunc: any = null
+
+    function patchedSendFunc(...args: any[]) {
+
+        var type = args[0] as string;
+
+        if (type == "send_event") {
+            var event = args[1];
+
+            if (event.type == "org.matrix.msc3401.call.member") {
+                var content = event.content;
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+                console.log("RECEIVED SEND EVENT CONTENT!!!!");
+
+                if (currentSessionId() != null && currentApplicationKey() != null) {
+                    content["chat.commet.webxdc-adapter.metadata"] = {
+                        "session_id": currentSessionId(),
+                        "application_key": currentApplicationKey(), 
+                    }
+                }
+
+
+                console.log(content);
+            }
+        }
+
+        console.log("Intercepted send func!");
+        console.log("Sending! ", args)
+
+        console.log(originalSendFunc);
+        return originalSendFunc(...args);
+    }
+
+
     onMount(async () => {
+
+        try {
+            const urlParams = new URLSearchParams(window.location.search);
+
+            var initialSessionId = urlParams.get("sessionId");
+
+            if (initialSessionId?.includes("$chat.commet.webxdc-adapter.session_id") == false && initialSessionId?.startsWith("$")) {
+                setCurrentSessionId(initialSessionId);
+            }
+        } catch (_) {
+
+        }
+
         console.log("Creating sdk");
-        mx = await sdk.createMatrixRTCSdk("chat.commet.webxdc-bridge")
+        mx = await sdk.createMatrixRTCSdk("chat.commet.webxdc-adapter")
+
+        console.log("patching!");
+        console.log(mx);
+        originalSendFunc = mx.widget.api.transport.send
+        mx.widget.api.transport.send = patchedSendFunc
+        console.log(mx);
 
         console.log("Created Sdk")
 
@@ -277,11 +340,11 @@ const WidgetPage: Component = () => {
             console.log("received event from widget host!!!");
             console.log(event);
 
-            if(event.detail.data.type == updateEventType) {
+            if (event.detail.data.type == updateEventType) {
                 var content = event.detail.data.content as any;
                 var relation = content["m.relates_to"];
 
-                if(relation["event_id"] == currentSessionId()) {
+                if (relation["event_id"] == currentSessionId()) {
                     console.log("Received new event! adding to queue");
                     queueUpdate(event.detail.data);
                 }
@@ -292,10 +355,22 @@ const WidgetPage: Component = () => {
             setAvailableApps(result);
         });
 
+
+
         api().readRoomEvents(appSessionStartEvent).then((result) => {
             console.log("Got current sessions:");
 
-            setCurrentSessions(result.filter((i) => Object.keys(i.content).length > 0));
+            if (currentAppPackage() == null) {
+
+                result.forEach((i) => {
+                    console.log(i)
+                    if (i.event_id == initialSessionId) {
+                        joinExistingSession(i);
+                    }
+                })
+            }
+
+            setCurrentSessions(result.filter((i) => Object.keys(i.content).includes("application_key")));
         })
 
     });
@@ -325,9 +400,9 @@ const WidgetPage: Component = () => {
     const startNewSession = async (application: IRoomEvent) => {
         let packageUrl = application.content["url"];
 
+        setAppLoading(true);
         let response = await api().sendRoomEvent(appSessionStartEvent, {
-            "url": packageUrl,
-            "name": application.content["name"]
+            "application_key": application.state_key
         });
 
         const urlParams = new URLSearchParams(window.location.search);
@@ -337,29 +412,29 @@ const WidgetPage: Component = () => {
 
         setCurrentAppPackage(packageUrl as string);
         setCurrentSessionId(sessionId);
+        setCurrentApplicationKey(application.state_key)
         setCurrentSelfAddr(selfAddr);
     }
-    
+
     const joinExistingSession = async (sessionStartEvent: IRoomEvent) => {
-        
         let sessionId = sessionStartEvent.event_id;
-        
+
+        setAppLoading(true);
         setCurrentSessionId(sessionId);
-        
+
         // load state updates in background while the app itself loads
         setUpdateQueue([]);
         loadUpdates();
 
         try {
+            let app = availableApps().find((i) => i.state_key == sessionStartEvent.content["application_key"]);
 
-            
-            let app = availableApps().find((i) => i.content["url"] == sessionStartEvent.content["url"]);
-            
             const urlParams = new URLSearchParams(window.location.search);
-            
+
             let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
-            
+
             setCurrentAppPackage(app!.content["url"] as string);
+            setCurrentApplicationKey(app!.state_key);
             setCurrentSelfAddr(selfAddr);
         } catch {
             setCurrentSessionId(null);
@@ -371,7 +446,7 @@ const WidgetPage: Component = () => {
         <>
             <div class="bg-surface-container-lowest w-screen h-screen items-center justify-center ">
 
-                <Show when={currentAppPackage() == null}>
+                <Show when={currentSessionId() == null}>
 
                     <div class={"border-outline bg-surface-container border-2 text-on-secondary-container justify-center rounded-3xl items-center flex w-dvw overflow-clip"}>
                         New Session:
@@ -392,7 +467,7 @@ const WidgetPage: Component = () => {
 
                         <For each={currentSessions()}>
                             {(item) => {
-                                let app = availableApps().find((i) => i.content["url"] == item.content["url"]);
+                                let app = availableApps().find((i) => i.state_key == item.content["application_key"]);
                                 return <div class='p-3'>
 
                                     <md-filled-tonal-button onclick={() => {
@@ -426,12 +501,24 @@ const WidgetPage: Component = () => {
                     </div>
                 </Show>
 
+
                 <Show when={currentAppPackage() != null && currentSelfAddr() != null}>
                     <div class='w-screen h-screen rounded-3xl'>
                         <iframe ref={iframe} class='w-full h-full' src={getAppUrl(currentAppPackage()!, currentSelfAddr()!)} />
                     </div>
                     <div class='text-on-surface text-sm absolute left-0 top-0'>
                         User Addr: {currentSelfAddr()} <br />Session: {currentSessionId()}<br /> App: {currentAppPackage()}
+                    </div>
+                </Show>
+
+                <Show when={(currentSessionId() != null && currentAppPackage() == null) || appLoading()}>
+                    <div class='absolute left-0 top-0 w-dvw h-dvh'>
+                        {
+                            `${currentSessionId()} - ${currentAppPackage()} - ${appLoading()}`
+                        }
+                        <div class='w-full h-full content-center text-center bg-surface-container-lowest'>
+                            <md-circular-progress indeterminate></md-circular-progress>
+                        </div>
                     </div>
                 </Show>
             </div>

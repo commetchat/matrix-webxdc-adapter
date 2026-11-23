@@ -65,7 +65,7 @@ export async function installXdcFileToRoomState(api: WidgetApi, file: ArrayBuffe
     
     progressCallback("Updating room state...");
 
-    await api.sendStateEvent("chat.commet.webxdc-bridge.app", name, content);
+    await api.sendStateEvent("chat.commet.webxdc-adapter.app", name, content);
 
 
     progressCallback("Done!");
