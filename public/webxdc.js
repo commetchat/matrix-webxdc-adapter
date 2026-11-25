@@ -6,11 +6,15 @@ class Webxdc {
         window.addEventListener("message", this.handleMessage.bind(this));
     }
 
+    post(message) {
+        window.parent.postMessage(message, "*")
+    }
+
     sendUpdate(update, descr) {
 
         console.log("webxdc] sendUpdate: ", update)
 
-        window.parent.postMessage({
+        this.post({
             "type": "sendUpdate",
             "update": update,
             "descr": descr, 
@@ -40,7 +44,7 @@ class Webxdc {
 
         if(this.hasSetUpdateListener == false) {
             console.log("Set first update listener");
-            window.parent.postMessage({
+            this.post({
                 "type": "setFirstUpdateListener",
             })
         }
@@ -51,7 +55,7 @@ class Webxdc {
     sendToChat(message) {
         console.log("webxdc] sendToChat: ", message)
 
-        window.parent.postMessage({
+        this.post({
             "type": "sendToChat",
             "message": message,
         })
@@ -64,7 +68,7 @@ class Webxdc {
     joinRealtimeChannel() {
         console.log("webxdc] joinRealtimeChannel: ")
 
-        window.parent.postMessage({
+        this.post({
             "type": "joinRealtimeChannel",
         })
 
@@ -104,10 +108,14 @@ class WebxdcRealtimeChannel {
         this.callback = callback;
     }
 
+    post(message) {
+        window.parent.postMessage(message, "*")
+    }
+
     send(data) {
         // console.log("webxdc] realtimeChannelSend: ", data)
 
-        window.parent.postMessage({
+        this.post({
             "type": "realtimeChannelSend",
             "data": data
         })
@@ -117,7 +125,7 @@ class WebxdcRealtimeChannel {
         console.log("webxdc] realtimeChannelLeave: ", data)
 
 
-        window.parent.postMessage({
+        this.post({
             "type": "realtimeChannelLeave",
         })
     }

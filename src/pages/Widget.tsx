@@ -30,10 +30,18 @@ const getSHA256Hash = async (input: string) => {
     return hash;
 };
 
+var develop = false;
+function getAppUrl(mxcUrl: string, selfAddr: string, subdomain: string): string {
+    var url: URL | null = null;
 
-function getAppUrl(mxcUrl: string, selfAddr: string): string {
-    var url = new URL(window.location.toString());
     const urlParams = new URLSearchParams(window.location.search);
+
+    if (develop) {
+        url = new URL(window.location.toString());
+    } else {
+        url = new URL("https://" + subdomain + ".commet-webxdc.space")
+    }
+
 
     url.pathname = "/runner"
     url.searchParams.append("selfName", urlParams.get("displayName")!);
@@ -58,6 +66,7 @@ const WidgetPage: Component = () => {
     const [isDragging, setIsDragging] = createSignal(false);
 
     const [currentAppPackage, setCurrentAppPackage] = createSignal<string | null>(null);
+    const [currentSubdomain, setCurrentSubdomain] = createSignal<string | null>(null);
     const [currentSelfAddr, setCurrentSelfAddr] = createSignal<string | null>();
     const [currentSessionId, setCurrentSessionId] = createSignal<string | null>();
     const [currentApplicationKey, setCurrentApplicationKey] = createSignal<string | null>();
@@ -145,7 +154,7 @@ const WidgetPage: Component = () => {
         iframe.contentWindow?.postMessage({
             "type": "receivedRealtimeData",
             "data": bytes,
-        });
+        }, "*");
     }
 
     const sendUpdateToRunner = (event: IRoomEvent) => {
@@ -160,7 +169,7 @@ const WidgetPage: Component = () => {
         iframe.contentWindow?.postMessage({
             "type": "receivedUpdate",
             "update": update,
-        });
+        }, "*");
     }
 
     const queueUpdate = (event: IRoomEvent) => {
@@ -246,7 +255,7 @@ const WidgetPage: Component = () => {
                 if (currentSessionId() != null && currentApplicationKey() != null) {
                     content["chat.commet.webxdc-adapter.metadata"] = {
                         "session_id": currentSessionId(),
-                        "application_key": currentApplicationKey(), 
+                        "application_key": currentApplicationKey(),
                     }
                 }
 
@@ -408,7 +417,12 @@ const WidgetPage: Component = () => {
         const urlParams = new URLSearchParams(window.location.search);
         let sessionId = response.event_id!;
 
-        let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
+        let selfAddr = (await getSHA256Hash(urlParams.get("userId") + "_" + sessionId)).substring(0, 16);
+
+        var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId +  "_" + urlParams.get("roomId") + "_" + application.state_key);
+        subdomain = subdomain.substring(0, 32)
+
+        setCurrentSubdomain(subdomain)
 
         setCurrentAppPackage(packageUrl as string);
         setCurrentSessionId(sessionId);
@@ -431,8 +445,13 @@ const WidgetPage: Component = () => {
 
             const urlParams = new URLSearchParams(window.location.search);
 
-            let selfAddr = await getSHA256Hash(urlParams.get("userId") + "_" + sessionId);
 
+            let selfAddr = (await getSHA256Hash(urlParams.get("userId") + "_" + sessionId)).substring(0, 16);
+
+            var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId +  "_" + urlParams.get("roomId") + "_" + sessionStartEvent.content["application_key"]);
+            subdomain = subdomain.substring(0, 32)
+
+            setCurrentSubdomain(subdomain)
             setCurrentAppPackage(app!.content["url"] as string);
             setCurrentApplicationKey(app!.state_key);
             setCurrentSelfAddr(selfAddr);
@@ -502,12 +521,12 @@ const WidgetPage: Component = () => {
                 </Show>
 
 
-                <Show when={currentAppPackage() != null && currentSelfAddr() != null}>
+                <Show when={currentAppPackage() != null && currentSelfAddr() != null && currentSubdomain() != null}>
                     <div class='w-screen h-screen rounded-3xl'>
-                        <iframe ref={iframe} class='w-full h-full' src={getAppUrl(currentAppPackage()!, currentSelfAddr()!)} />
+                        <iframe ref={iframe} class='w-full h-full' src={getAppUrl(currentAppPackage()!, currentSelfAddr()!, currentSubdomain()!)} />
                     </div>
                     <div class='text-on-surface text-sm absolute left-0 top-0'>
-                        User Addr: {currentSelfAddr()} <br />Session: {currentSessionId()}<br /> App: {currentAppPackage()}
+                        User Addr: {currentSelfAddr()} <br />Session: {currentSessionId()}<br /> App: {currentAppPackage() } <br /> {getAppUrl(currentAppPackage()!, currentSelfAddr()!, currentSubdomain()!)}
                     </div>
                 </Show>
 

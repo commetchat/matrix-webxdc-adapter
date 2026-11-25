@@ -64,7 +64,7 @@ export async function registerServiceWorker() {
       navigator.serviceWorker.register('/worker.js', {
         type: 'module',
       });
-
+      console.log("Registered service worker!");
     } catch (err) {
       console.log(err);
       alert(`Error while registering the service worker:\n${err}`);

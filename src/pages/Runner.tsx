@@ -19,12 +19,16 @@ const RunnerPage: Component = () => {
         var extraAssets = new Array<ExtraAsset>();
 
         let useStub = false;
-        let webxdcFile = useStub ? "webxdc_stub.js" : "webxdc_impl.js";
+        let webxdcFile = useStub ? "webxdc_stub.js" : "webxdc.js";
 
-        const webxdcJs = await (await fetch(`/src/${webxdcFile}`)).blob();
+        const webxdcJs = await (await fetch(`/${webxdcFile}`)).blob();
         extraAssets.push({ path: "/webxdc.js", file: webxdcJs });
 
+        console.log("Installing xdc file")
         await installXdcFile(data!, extraAssets, setText)
+
+        console.log("Registering service worker")
+        console.log("Current location: ", window.location.toString())
         await registerServiceWorker()
 
         setText("Reloading...")
@@ -51,7 +55,7 @@ const RunnerPage: Component = () => {
 
         window.parent.postMessage({
             "type": "getAppPackage"
-        })
+        }, "*")
     });
 
     onCleanup(() => {
