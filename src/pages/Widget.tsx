@@ -31,26 +31,6 @@ const getSHA256Hash = async (input: string) => {
 };
 
 var develop = false;
-function getAppUrl(mxcUrl: string, selfAddr: string, subdomain: string): string {
-    var url: URL | null = null;
-
-    const urlParams = new URLSearchParams(window.location.search);
-
-    if (develop) {
-        url = new URL(window.location.toString());
-    } else {
-        url = new URL("https://" + subdomain + ".commet-webxdc.space")
-    }
-
-
-    url.pathname = "/runner"
-    url.searchParams.append("selfName", urlParams.get("displayName")!);
-    url.searchParams.append("selfAddr", selfAddr);
-    url.searchParams.append("isAppSender", "true");
-    url.searchParams.append("isBroadcast", "true");
-
-    return url.toString();
-}
 
 const WidgetPage: Component = () => {
 
@@ -69,6 +49,7 @@ const WidgetPage: Component = () => {
     const [currentSubdomain, setCurrentSubdomain] = createSignal<string | null>(null);
     const [currentSelfAddr, setCurrentSelfAddr] = createSignal<string | null>();
     const [currentSessionId, setCurrentSessionId] = createSignal<string | null>();
+    const [isAppSender, setIsAppSender] = createSignal<boolean>(false);
     const [currentApplicationKey, setCurrentApplicationKey] = createSignal<string | null>();
     const [appLoading, setAppLoading] = createSignal(false);
 
@@ -144,6 +125,28 @@ const WidgetPage: Component = () => {
 
         //  console.log("Received message:", event.data);
     };
+
+    function getAppUrl(mxcUrl: string, selfAddr: string, subdomain: string): string {
+        var url: URL | null = null;
+
+        const urlParams = new URLSearchParams(window.location.search);
+
+        if (develop) {
+            url = new URL(window.location.toString());
+        } else {
+            url = new URL("https://" + subdomain + ".commet-webxdc.space")
+        }
+
+
+        url.pathname = "/runner"
+        url.searchParams.append("selfName", urlParams.get("displayName")!);
+        url.searchParams.append("selfAddr", selfAddr);
+        url.searchParams.append("isAppSender", isAppSender() ? "true" : "false");
+        url.searchParams.append("isBroadcast", "true");
+
+        return url.toString();
+    }
+
 
     const onReceivedData = (data: any) => {
         console.log("Received data!", data);
@@ -365,7 +368,6 @@ const WidgetPage: Component = () => {
         });
 
 
-
         api().readRoomEvents(appSessionStartEvent).then((result) => {
             console.log("Got current sessions:");
 
@@ -379,7 +381,7 @@ const WidgetPage: Component = () => {
                 })
             }
 
-            setCurrentSessions(result.filter((i) => Object.keys(i.content).includes("application_key")));
+            setCurrentSessions([...currentSessions(), ...result.filter((i) => Object.keys(i.content).includes("application_key"))]);
         })
 
     });
@@ -419,13 +421,13 @@ const WidgetPage: Component = () => {
 
         let selfAddr = (await getSHA256Hash(urlParams.get("userId") + "_" + sessionId)).substring(0, 16);
 
-        var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId +  "_" + urlParams.get("roomId") + "_" + application.state_key);
+        var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId + "_" + urlParams.get("roomId") + "_" + application.state_key);
         subdomain = subdomain.substring(0, 32)
 
         setCurrentSubdomain(subdomain)
-
         setCurrentAppPackage(packageUrl as string);
         setCurrentSessionId(sessionId);
+        setIsAppSender(true)
         setCurrentApplicationKey(application.state_key)
         setCurrentSelfAddr(selfAddr);
     }
@@ -448,9 +450,10 @@ const WidgetPage: Component = () => {
 
             let selfAddr = (await getSHA256Hash(urlParams.get("userId") + "_" + sessionId)).substring(0, 16);
 
-            var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId +  "_" + urlParams.get("roomId") + "_" + sessionStartEvent.content["application_key"]);
+            var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId + "_" + urlParams.get("roomId") + "_" + sessionStartEvent.content["application_key"]);
             subdomain = subdomain.substring(0, 32)
 
+            setIsAppSender(urlParams.get("userId") == sessionStartEvent.sender)
             setCurrentSubdomain(subdomain)
             setCurrentAppPackage(app!.content["url"] as string);
             setCurrentApplicationKey(app!.state_key);
@@ -462,61 +465,87 @@ const WidgetPage: Component = () => {
     }
 
     return (
-        <>
-            <div class="bg-surface-container-lowest w-screen h-screen items-center justify-center ">
+        <div class='bg-surface-container-lowest w-screen h-screen'>
+
+            <div class="justify-center flex flex-col h-full ">
 
                 <Show when={currentSessionId() == null}>
 
-                    <div class={"border-outline bg-surface-container border-2 text-on-secondary-container justify-center rounded-3xl items-center flex w-dvw overflow-clip"}>
-                        New Session:
-                        <For each={availableApps()}>
-                            {(item) => <div class='p-3'>
+                    <Show when={availableApps().length > 0}>
 
-                                <md-text-button onclick={() => {
-                                    startNewSession(item);
-                                }}>
-                                    {item.content["name"]}
-                                </md-text-button>
-                            </div>
-                            }
-                        </For>
-                    </div>
+                        <div class='p-3 flex-1'>
+                            <div class='border-outline bg-surface-container border-2 text-on-secondary-container rounded-3xl items-center '>
+                                <div class={"grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 justify-center overflow-clip  place-items-center"}>
 
-                    <div class={"border-outline bg-surface-container border-2 text-on-secondary-container grid grid-cols-3 justify-center rounded-3xl items-center w-dvw overflow-clip"}>
+                                    <p>
+                                        New Session:
+                                    </p>
+                                    <For each={availableApps()}>
+                                        {(item) => <div class='p-3'>
 
-                        <For each={currentSessions()}>
-                            {(item) => {
-                                let app = availableApps().find((i) => i.state_key == item.content["application_key"]);
-                                return <div class='p-3'>
-
-                                    <md-filled-tonal-button onclick={() => {
-                                        joinExistingSession(item);
-                                    }}>
-
-                                        <div class='p-2'>
-
-                                            <div>
-                                                {app!.content["name"] as string} - {app!.sender}
-                                            </div>
-                                            <div class='text-xs'>
-                                                {item.event_id}
-                                            </div>
+                                            <md-text-button onclick={() => {
+                                                startNewSession(item);
+                                            }} class='font-sans'>
+                                                {item.content["name"]}
+                                            </md-text-button>
                                         </div>
-                                    </md-filled-tonal-button>
+                                        }
+                                    </For>
+
 
                                 </div>
-                            }
-                            }
-                        </For>
-                    </div>
-
-
-                    <div onDrop={dropHandler} onDragOver={handleDragOver} onDragLeave={handleDragLeave} class={`border-dashed ${isDragging() ? "border-primary bg-primary-container" : "border-outline bg-surface-container"} border-2 text-on-secondary-container justify-center rounded-3xl flex items-center h-[50dvh] w-dvw`}>
-
-                        <div>
-                            {text()}
+                            </div>
                         </div>
 
+                    </Show>
+
+                    <Show when={currentSessions().length > 0}>
+
+                        <div class='p-3 flex-1'>
+
+                            <div class={"border-outline bg-surface-container gap-5 border-2 text-on-secondary-container place-items-center grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 justify-center rounded-3xl items-center overflow-clip"}>
+                                <p >
+                                    Join Existing Session:
+                                </p>
+                                <For each={currentSessions()}>
+                                    {(item) => {
+                                        let app = availableApps().find((i) => i.state_key == item.content["application_key"]);
+                                        return <div class='p-3'>
+
+                                            <md-filled-tonal-button class='font-sans' onclick={() => {
+                                                joinExistingSession(item);
+                                            }}>
+
+                                                <div class='p-2'>
+
+                                                    <div>
+                                                        {app!.content["name"] as string} - {app!.sender}
+                                                    </div>
+                                                    <div class='text-xs'>
+                                                        {item.event_id}
+                                                    </div>
+                                                </div>
+                                            </md-filled-tonal-button>
+
+                                        </div>
+                                    }
+                                    }
+                                </For>
+                            </div>
+                        </div>
+
+                    </Show>
+
+                    <div class='p-3 flex-10' >
+
+                        <div class={`border-dashed ${isDragging() ? "border-primary bg-primary-container" : "border-outline h-full flex-2 bg-surface-container"} border-2 text-on-secondary-container justify-center rounded-3xl flex items-center h-full w-full`}
+                            onDrop={dropHandler} onDragOver={handleDragOver} onDragLeave={handleDragLeave} >
+
+                            <div>
+                                {text()}
+                            </div>
+
+                        </div>
                     </div>
                 </Show>
 
@@ -525,23 +554,17 @@ const WidgetPage: Component = () => {
                     <div class='w-screen h-screen rounded-3xl'>
                         <iframe ref={iframe} class='w-full h-full' src={getAppUrl(currentAppPackage()!, currentSelfAddr()!, currentSubdomain()!)} />
                     </div>
-                    <div class='text-on-surface text-sm absolute left-0 top-0'>
-                        User Addr: {currentSelfAddr()} <br />Session: {currentSessionId()}<br /> App: {currentAppPackage() } <br /> {getAppUrl(currentAppPackage()!, currentSelfAddr()!, currentSubdomain()!)}
-                    </div>
                 </Show>
 
                 <Show when={(currentSessionId() != null && currentAppPackage() == null) || appLoading()}>
                     <div class='absolute left-0 top-0 w-dvw h-dvh'>
-                        {
-                            `${currentSessionId()} - ${currentAppPackage()} - ${appLoading()}`
-                        }
                         <div class='w-full h-full content-center text-center bg-surface-container-lowest'>
                             <md-circular-progress indeterminate></md-circular-progress>
                         </div>
                     </div>
                 </Show>
             </div>
-        </>
+        </div>
     );
 };
 

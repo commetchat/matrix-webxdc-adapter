@@ -6,7 +6,8 @@ import { Route, Router } from "@solidjs/router";
 import RunnerPage from './pages/Runner';
 import { applyTheme, argbFromHex, themeFromSourceColor } from '@material/material-color-utilities';
 import WidgetPage from './pages/Widget';
-import { applyMaterialTheme } from './utils/apply_theme';
+import { applyMaterialTheme, getMissingColorMap } from './utils/apply_theme';
+import IndexPage from './pages/Index';
 
 
 const root = document.getElementById('root');
@@ -17,30 +18,46 @@ if (import.meta.env.DEV && !(root instanceof HTMLElement)) {
   );
 }
 
+var hasSetTheme = false;
 
 try {
   const urlParams = new URLSearchParams(window.location.search)
   console.log(urlParams);
 
   var scheme = urlParams.get("chat.commet.color_scheme");
-  console.log(scheme);
-  let colorScheme = JSON.parse(scheme!)
+  if (scheme != null) {
 
-  console.log(colorScheme)
+    console.log(scheme);
+    let colorScheme = JSON.parse(scheme!)
 
-  applyMaterialTheme(colorScheme);
+    console.log(colorScheme)
+
+    applyMaterialTheme(colorScheme);
+    hasSetTheme = true;
+  }
 
 } catch (e) {
   console.log("Failed to apply color scheme from URL");
   console.log(e)
+}
 
-  const theme = themeFromSourceColor(argbFromHex('#ff0000'));
+if(!hasSetTheme) {
+  const theme = themeFromSourceColor(argbFromHex('#ff00ff'));
+
+  console.log(theme)
 
   applyTheme(theme, { target: document.body, dark: true });
+
+  var missingColors = getMissingColorMap(theme, false);
+
+  missingColors.forEach((val, key) => {
+    document.body.style.setProperty(key, val);
+  });
 }
 
 
 render(() => <Router>
+  <Route path="/" component={IndexPage} />
   <Route path="/widget" component={WidgetPage} />
   <Route path="/runner" component={RunnerPage} />
 </Router>, root!);
