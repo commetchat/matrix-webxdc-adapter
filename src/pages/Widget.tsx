@@ -475,7 +475,7 @@ const WidgetPage: Component = () => {
 
                         <div class='p-3 flex-1'>
                             <div class='border-outline bg-surface-container border-2 text-on-secondary-container rounded-3xl items-center '>
-                                <div class={"grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 justify-center overflow-clip  place-items-center"}>
+                                <div class={"grid sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3 justify-center overflow-clip  place-items-center"}>
 
                                     <p>
                                         New Session:
@@ -503,7 +503,7 @@ const WidgetPage: Component = () => {
 
                         <div class='p-3 flex-1'>
 
-                            <div class={"border-outline bg-surface-container gap-5 border-2 text-on-secondary-container place-items-center grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 justify-center rounded-3xl items-center overflow-clip"}>
+                            <div class={"border-outline bg-surface-container gap-5 border-2 text-on-secondary-container place-items-center grid sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3 justify-center rounded-3xl items-center overflow-clip"}>
                                 <p >
                                     Join Existing Session:
                                 </p>
