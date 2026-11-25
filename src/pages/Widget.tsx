@@ -51,7 +51,7 @@ const WidgetPage: Component = () => {
     const [currentSessionId, setCurrentSessionId] = createSignal<string | null>();
     const [isAppSender, setIsAppSender] = createSignal<boolean>(false);
     const [currentApplicationKey, setCurrentApplicationKey] = createSignal<string | null>();
-    const [appLoading, setAppLoading] = createSignal(false);
+    const [appLoading, setAppLoading] = createSignal(true);
 
     let iframe!: HTMLIFrameElement;
 
@@ -84,6 +84,7 @@ const WidgetPage: Component = () => {
             console.log("Sending Update");
             api().sendRoomEvent(updateEventType, {
                 "update": event.data.update,
+                "application_key": currentApplicationKey(),
                 "m.relates_to": {
                     "event_id": currentSessionId(),
                     "rel_type": relationType
@@ -276,18 +277,7 @@ const WidgetPage: Component = () => {
 
 
     onMount(async () => {
-
-        try {
-            const urlParams = new URLSearchParams(window.location.search);
-
-            var initialSessionId = urlParams.get("sessionId");
-
-            if (initialSessionId?.includes("$chat.commet.webxdc-adapter.session_id") == false && initialSessionId?.startsWith("$")) {
-                setCurrentSessionId(initialSessionId);
-            }
-        } catch (_) {
-
-        }
+  
 
         console.log("Creating sdk");
         mx = await sdk.createMatrixRTCSdk("chat.commet.webxdc-adapter")
@@ -371,19 +361,30 @@ const WidgetPage: Component = () => {
         api().readRoomEvents(appSessionStartEvent).then((result) => {
             console.log("Got current sessions:");
 
-            if (currentAppPackage() == null) {
-
-                result.forEach((i) => {
-                    console.log(i)
-                    if (i.event_id == initialSessionId) {
-                        joinExistingSession(i);
-                    }
-                })
-            }
-
             setCurrentSessions([...currentSessions(), ...result.filter((i) => Object.keys(i.content).includes("application_key"))]);
         })
 
+        try {
+            const urlParams = new URLSearchParams(window.location.search);
+
+            var initialSessionId = urlParams.get("sessionId");
+            var initialApplicationKey = urlParams.get("applicationKey");
+            var isSender = urlParams.get("isSender");
+
+            if (initialSessionId?.includes("$chat.commet.webxdc-adapter.session_id") == false && initialSessionId?.startsWith("$")) {
+                if(initialApplicationKey?.includes("$chat.commet.webxdc-adapter.application_key") == false) {
+
+                    setAppLoading(true);
+
+                    joinExistingSessionFromUrlInfo(initialSessionId!, initialApplicationKey!, isSender == "true");
+                    return
+                }
+            }
+        } catch (_) {
+            setAppLoading(false);
+        }
+
+        setAppLoading(false);
     });
 
     const dropHandler = async (event: DragEvent) => {
@@ -432,8 +433,7 @@ const WidgetPage: Component = () => {
         setCurrentSelfAddr(selfAddr);
     }
 
-    const joinExistingSession = async (sessionStartEvent: IRoomEvent) => {
-        let sessionId = sessionStartEvent.event_id;
+    const joinExistingSessionFromUrlInfo = async (sessionId: string, applicationKey: string, isAppSender: boolean) => {
 
         setAppLoading(true);
         setCurrentSessionId(sessionId);
@@ -442,18 +442,26 @@ const WidgetPage: Component = () => {
         setUpdateQueue([]);
         loadUpdates();
 
+
+
         try {
-            let app = availableApps().find((i) => i.state_key == sessionStartEvent.content["application_key"]);
+            console.log("Attempting to read application state event");
+            let state = await api().readStateEvents(appDefinitionStateEventType, 100, applicationKey);
+
+            var stateEvent = state[0];
+            console.log("Got event:");
+            console.log(stateEvent)
+
+            let app = stateEvent
 
             const urlParams = new URLSearchParams(window.location.search);
 
-
             let selfAddr = (await getSHA256Hash(urlParams.get("userId") + "_" + sessionId)).substring(0, 16);
 
-            var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId + "_" + urlParams.get("roomId") + "_" + sessionStartEvent.content["application_key"]);
+            var subdomain = await getSHA256Hash(selfAddr + "_" + sessionId + "_" + urlParams.get("roomId") + "_" + applicationKey);
             subdomain = subdomain.substring(0, 32)
 
-            setIsAppSender(urlParams.get("userId") == sessionStartEvent.sender)
+            setIsAppSender(isAppSender)
             setCurrentSubdomain(subdomain)
             setCurrentAppPackage(app!.content["url"] as string);
             setCurrentApplicationKey(app!.state_key);
@@ -462,6 +470,15 @@ const WidgetPage: Component = () => {
             setCurrentSessionId(null);
 
         }
+    }
+
+    const joinExistingSession = async (sessionStartEvent: IRoomEvent) => {
+
+        const urlParams = new URLSearchParams(window.location.search);
+        var isSender = urlParams.get("userId") == sessionStartEvent.sender;
+
+        await joinExistingSessionFromUrlInfo(sessionStartEvent.event_id, sessionStartEvent.content["application_key"] as string, isSender);
+
     }
 
     return (
