@@ -53,7 +53,7 @@ const IndexPage: Component = () => {
 
                                 <div class='w-125 overflow-scroll border-2 rounded-lg'>
                                 <pre class='p-2'>
-                                    /addwidget https://commet-webxdc.space/widget?widgetId=$matrix_widget_id&perParticipantE2EE=true&userId=$matrix_user_id&displayName=$matrix_display_name&deviceId=$org.matrix.msc3819.matrix_device_id&baseUrl=$org.matrix.msc4039.matrix_base_url&roomId=$matrix_room_id&safeArea=$chat.commet.safe_area&chat.commet.color_scheme=$chat.commet.color_scheme&sessionId=$chat.commet.webxdc-adapter.session_id
+                                    /addwidget https://commet-webxdc.space/widget?widgetId=$matrix_widget_id&perParticipantE2EE=true&userId=$matrix_user_id&displayName=$matrix_display_name&deviceId=$org.matrix.msc3819.matrix_device_id&baseUrl=$org.matrix.msc4039.matrix_base_url&roomId=$matrix_room_id&safeArea=$chat.commet.safe_area&chat.commet.color_scheme=$chat.commet.color_scheme&sessionId=$chat.commet.webxdc-adapter.session_id&applicationKey=$chat.commet.webxdc-adapter.application_key&isSender=$chat.commet.webxdc-adapter.is_sender
                                 </pre>
 
                                 </div>
