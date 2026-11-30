@@ -277,7 +277,7 @@ const WidgetPage: Component = () => {
 
 
     onMount(async () => {
-  
+
 
         console.log("Creating sdk");
         mx = await sdk.createMatrixRTCSdk("chat.commet.webxdc-adapter")
@@ -372,7 +372,7 @@ const WidgetPage: Component = () => {
             var isSender = urlParams.get("isSender");
 
             if (initialSessionId?.includes("$chat.commet.webxdc-adapter.session_id") == false && initialSessionId?.startsWith("$")) {
-                if(initialApplicationKey?.includes("$chat.commet.webxdc-adapter.application_key") == false) {
+                if (initialApplicationKey?.includes("$chat.commet.webxdc-adapter.application_key") == false) {
 
                     setAppLoading(true);
 
@@ -399,6 +399,33 @@ const WidgetPage: Component = () => {
 
         installXdcFileToRoomState(api(), data, name, setText);
     };
+
+    function openFile() {
+        console.log("Opening file!");
+
+        var input = document.createElement('input');
+        input.type = 'file';
+
+        input.onchange = e => {
+            var file = (e.target! as any).files[0];
+
+            var reader = new FileReader();
+            reader.readAsArrayBuffer(file);
+            console.log(input.files);
+            let name = input.files![0].name;
+
+            reader.onload = readerEvent => {
+                console.log(readerEvent as any);
+                var content = (readerEvent as any).target.result;
+
+                console.log(content)
+
+                installXdcFileToRoomState(api(), content, name, setText);
+            }
+        }
+
+        input.click();
+    }
 
     const handleDragOver = (event: DragEvent) => {
         event.preventDefault();
@@ -482,7 +509,7 @@ const WidgetPage: Component = () => {
     }
 
     return (
-        <div class='bg-surface-container-lowest w-screen h-screen'>
+        <div class='bg-surface-container-lowest w-screen h-screen font-sans'>
 
             <div class="justify-center flex flex-col h-full ">
 
@@ -534,12 +561,8 @@ const WidgetPage: Component = () => {
                                             }}>
 
                                                 <div class='p-2'>
-
                                                     <div>
                                                         {app!.content["name"] as string} - {app!.sender}
-                                                    </div>
-                                                    <div class='text-xs'>
-                                                        {item.event_id}
                                                     </div>
                                                 </div>
                                             </md-filled-tonal-button>
@@ -555,11 +578,20 @@ const WidgetPage: Component = () => {
 
                     <div class='p-3 flex-10' >
 
-                        <div class={`border-dashed ${isDragging() ? "border-primary bg-primary-container" : "border-outline h-full flex-2 bg-surface-container"} border-2 text-on-secondary-container justify-center rounded-3xl flex items-center h-full w-full`}
+                        <div class={`border-dashed ${isDragging() ? "border-primary bg-primary-container" : "border-outline h-full flex-2 bg-surface-container"} border-2 text-center text-on-secondary-container justify-center rounded-3xl flex items-center h-full w-full`}
                             onDrop={dropHandler} onDragOver={handleDragOver} onDragLeave={handleDragLeave} >
 
                             <div>
+                                <div class='p-4'>
                                 {text()}
+                                </div>
+                                <br></br>
+                                <md-text-button onclick={openFile}>
+                                    <div class='p-2 font-sans'>
+
+                                    Or open file
+                                    </div>
+                                </md-text-button>
                             </div>
 
                         </div>
