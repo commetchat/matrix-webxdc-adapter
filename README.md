@@ -14,7 +14,8 @@ This is a Matrix widget which allows you to use WebXDC apps in any Matrix client
 
 Every instance of an app runs under a unique subdomain to ensure that apps cannot access eachothers data.
 
-Do note however, that since this is running as a Matrix widget, and not as a natively implemented WebXDC runtime, it does not have the capability to provide the same sandboxing guarantees as a dedicated implementation in other apps.
+> [!NOTE]
+> Since this is running as a Matrix widget, and not as a natively implemented WebXDC runtime, it does not have the capability to provide the same sandboxing guarantees as a dedicated implementation in other apps.
 
 ### Running
 ```
